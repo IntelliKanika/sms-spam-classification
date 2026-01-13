@@ -1,57 +1,97 @@
+
 import streamlit as st
 import pickle
 import string
-from nltk.corpus import stopwords
 import nltk
+from nltk.corpus import stopwords
 from nltk.stem.porter import PorterStemmer
+import os
 
+# -------------------- Page Config --------------------
+st.set_page_config(
+    page_title="SMS Spam Classifier",
+    page_icon="📩",
+    layout="centered"
+)
+
+# -------------------- Load Resources --------------------
+@st.cache_resource
+def load_nltk():
+    nltk.download('punkt')
+    nltk.download('stopwords')
+
+load_nltk()
+
+STOP_WORDS = set(stopwords.words('english'))
 ps = PorterStemmer()
 
-nltk.download('punkt')
-nltk.download('stopwords')
-
-
+# -------------------- Text Preprocessing --------------------
 def transform_text(text):
     text = text.lower()
-    text = nltk.word_tokenize(text)
+    tokens = nltk.word_tokenize(text)
 
-    y = []
-    for i in text:
-        if i.isalnum():
-            y.append(i)
+    tokens = [word for word in tokens if word.isalnum()]
+    tokens = [word for word in tokens if word not in STOP_WORDS]
+    tokens = [ps.stem(word) for word in tokens]
 
-    text = y[:]
-    y.clear()
+    return " ".join(tokens)
 
-    for i in text:
-        if i not in stopwords.words('english') and i not in string.punctuation:
-            y.append(i)
+# -------------------- Load Model & Vectorizer --------------------
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-    text = y[:]
-    y.clear()
+tfidf = pickle.load(open(os.path.join(BASE_DIR, 'vectorizer.pkl'), 'rb'))
+model = pickle.load(open(os.path.join(BASE_DIR, 'model.pkl'), 'rb'))
 
-    for i in text:
-        y.append(ps.stem(i))
+# -------------------- UI --------------------
+st.markdown(
+    """
+    <h1 style='text-align: center;'>📩 Email / SMS Spam Classifier</h1>
+    <p style='text-align: center; color: gray;'>
+    Enter a message below to check whether it is <b>Spam</b> or <b>Not Spam</b>.
+    </p>
+    """,
+    unsafe_allow_html=True
+)
 
-    return " ".join(y)
+st.markdown("---")
 
-tfidf = pickle.load(open('vectorizer.pkl','rb'))
-model = pickle.load(open('model.pkl','rb'))
+input_sms = st.text_area(
+    "✍️ Enter your message here:",
+    height=150,
+    placeholder="Congratulations! You have won a free prize..."
+)
 
-st.title("Email/SMS Spam Classifier")
+# -------------------- Prediction --------------------
+if st.button("🔍 Predict", use_container_width=True):
 
-input_sms = st.text_area("Enter the message")
-
-if st.button('Predict'):
-
-    # 1. preprocess
-    transformed_sms = transform_text(input_sms)
-    # 2. vectorize
-    vector_input = tfidf.transform([transformed_sms])
-    # 3. predict
-    result = model.predict(vector_input)[0]
-    # 4. Display
-    if result == 1:
-        st.header("Spam")
+    if input_sms.strip() == "":
+        st.warning("⚠️ Please enter a message first.")
     else:
-        st.header("Not Spam")
+        transformed_sms = transform_text(input_sms)
+        vector_input = tfidf.transform([transformed_sms])
+
+        result = model.predict(vector_input)[0]
+        prob = model.predict_proba(vector_input)[0]
+
+        st.markdown("---")
+
+        if result == 1:
+            st.error("🚨 **This message is SPAM!**")
+            st.progress(int(prob[1] * 100))
+            st.caption(f"Spam confidence: **{prob[1]*100:.2f}%**")
+        else:
+            st.success("✅ **This message is NOT Spam**")
+            st.progress(int(prob[0] * 100))
+            st.caption(f"Not-Spam confidence: **{prob[0]*100:.2f}%**")
+
+# -------------------- Footer --------------------
+st.markdown(
+    """
+    <hr>
+    <p style='text-align: center; font-size: 12px; color: gray;'>
+    Built with ❤️ using Streamlit & Machine Learning
+    BY KANIKA JAIN
+    </p>
+    """,
+    unsafe_allow_html=True
+)
